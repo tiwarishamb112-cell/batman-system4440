@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Fast Memory &amp; Reflex Test</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #0b0f17;
+      color: #f3f4f6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .game-wrapper {
+      width: 100%;
+      max-width: 380px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .badge {
+      display: inline-block;
+      background: rgba(56, 189, 248, 0.14);
+      color: #38bdf8;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 1px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .desc {
+      font-size: 0.85rem;
+      color: #9ca3af;
+      margin-bottom: 18px;
+      line-height: 1.4;
+    }
+
+    .hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #131a26;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 0.85rem;
+    }
+
+    .hud span strong {
+      color: #38bdf8;
+      font-size: 1rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .tile {
+      aspect-ratio: 1 / 1;
+      background: #161f30;
+      border: 1px solid #263248;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #e5e7eb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.12s ease;
+    }
+
+    .tile:active {
+      transform: scale(0.94);
+    }
+
+    .tile.done {
+      background: #0f291e;
+      border-color: #10b981;
+      color: #10b981;
+    }
+
+    .tile.hidden-num {
+      color: transparent;
+    }
+
+    #startBtn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      background: #2563eb;
+      color: #ffffff;
+      font-size: 0.95rem;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+    }
+
+    #startBtn:active {
+      transform: scale(0.98);
+    }
+
+    /* Fullscreen Instant Pop Overlay */
+    #popOverlay {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: #000000;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #popOverlay.active {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    #popImage {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <main class="game-wrapper">
+    <div class="badge">Brain Speed Test</div>
+    <h1>Fast Number Memory</h1>
+    <p class="desc">Numbers ko 2 second dhyaan se dekhein, phir <strong>1 se 9</strong> tak jaldi tap karein.</p>
+
+    <div class="hud">
+      <span>Next: <strong id="nextTarget">1</strong></span>
+      <span>Time: <strong id="timerText">0.0s</strong></span>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <button id="startBtn" type="button">START TEST</button>
+  </main>
+
+  <div id="popOverlay">
+    <img id="popImage" alt="" decoding="sync" fetchpriority="high" />
+  </div>
+
+  <script>
+    (function () {
+      // ============================================================
+      // 1. APNI PHOTO KA NAAM YA DIRECT LINK YAHAN PASTE KAREIN:
+      // ============================================================
+      const POP_IMAGE_SRC = "https://files.catbox.moe/q1pkim.jpeg";
+
+      // Kaun se number par tap karte hi image + horror sound saath aaye
+      const TRIGGER_ON_NUMBER = 4;
+
+      // Horror sound ki duration (seconds mein — 1.5 se 2.0 sec recommended)
+      const HORROR_DURATION_SEC = 1.8;
+
+      const gridEl = document.getElementById("grid");
+      const startBtn = document.getElementById("startBtn");
+      const nextTargetEl = document.getElementById("nextTarget");
+      const timerTextEl = document.getElementById("timerText");
+      const popOverlay = document.getElementById("popOverlay");
+      const popImage = document.getElementById("popImage");
+
+      let currentTarget = 1;
+      let isPlaying = false;
+      let startTime = 0;
+      let timerInterval = null;
+      let audioCtx = null;
+
+      // Page load hote hi photo preload aur decode karein (0ms delay ke liye)
+      popImage.src = POP_IMAGE_SRC;
+      if (popImage.decode) {
+        popImage.decode().catch(function () {});
+      }
+
+      function ensureAudioContext() {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return null;
+          if (!audioCtx) {
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === "suspended") {
+            audioCtx.resume().catch(function () {});
+          }
+          return audioCtx;
+        } catch (err) {
+          return null;
+        }
+      }
+
+      // 1.5 - 2s Sharp Dissonant Horror Stinger + Low Slam (No external file delay)
+      function playInstantHorrorSound() {
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+
+        try {
+          const now = ctx.currentTime;
+          const dur = HORROR_DURATION_SEC;
+
+          const masterGain = ctx.createGain();
+          masterGain.gain.setValueAtTime(0.001, now);
+          masterGain.gain.linearRampToValueAtTime(0.95, now + 0.015);
+          masterGain.gain.setValueAtTime(0.9, now + dur * 0.65);
+          masterGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          masterGain.connect(ctx.destination);
+
+          // 1) Low horror sub-slam
+          const subOsc = ctx.createOscillator();
+          const subGain = ctx.createGain();
+          subOsc.type = "sawtooth";
+          subOsc.frequency.setValueAtTime(145, now);
+          subOsc.frequency.exponentialRampToValueAtTime(34, now + dur * 0.85);
+          subGain.gain.setValueAtTime(0.8, now);
+          subGain.gain.exponentialRampToValueAtTime(0.01, now + dur);
+          subOsc.connect(subGain);
+          subGain.connect(masterGain);
+
+          // 2) Dissonant high horror shriek / cluster
+          const freqs = [622, 659, 932, 1245, 1760];
+          freqs.forEach(function (baseFreq, idx) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = idx % 2 === 0 ? "sawtooth" : "square";
+            osc.frequency.setValueAtTime(baseFreq, now);
+            osc.frequency.linearRampToValueAtTime(baseFreq * (idx % 2 === 0 ? 1.18 : 0.84), now + dur * 0.45);
+            osc.frequency.linearRampToValueAtTime(baseFreq * 1.06, now + dur);
+
+            g.gain.setValueAtTime(0.22, now);
+            g.gain.exponentialRampToValueAtTime(0.005, now + dur);
+
+            osc.connect(g);
+            g.connect(masterGain);
+
+            osc.start(now);
+            osc.stop(now + dur + 0.02);
+          });
+
+          // 3) Harsh noise burst for jump-scare texture
+          const bufferSize = Math.floor(ctx.sampleRate * dur);
+          const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.9));
+          }
+
+          const noiseSource = ctx.createBufferSource();
+          noiseSource.buffer = noiseBuffer;
+
+          const bandpass = ctx.createBiquadFilter();
+          bandpass.type = "bandpass";
+          bandpass.frequency.setValueAtTime(1400, now);
+          bandpass.Q.setValueAtTime(2.5, now);
+
+          const noiseGain = ctx.createGain();
+          noiseGain.gain.setValueAtTime(0.55, now);
+          noiseGain.gain.exponentialRampToValueAtTime(0.01, now + dur);
+
+          noiseSource.connect(bandpass);
+          bandpass.connect(noiseGain);
+          noiseGain.connect(masterGain);
+
+          subOsc.start(now);
+          subOsc.stop(now + dur + 0.02);
+          noiseSource.start(now);
+          noiseSource.stop(now + dur + 0.02);
+        } catch (err) {}
+      }
+
+      function shuffle(arr) {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const temp = arr[i];
+          arr[i] = arr[j];
+          arr[j] = temp;
+        }
+        return arr;
+      }
+
+      function triggerInstantJumpscare() {
+        isPlaying = false;
+        clearInterval(timerInterval);
+
+        // Image aur sound dono ek saath bina delay ke trigger
+        popOverlay.classList.add("active");
+        playInstantHorrorSound();
+      }
+
+      function buildBoard() {
+        gridEl.innerHTML = "";
+        const nums = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+        nums.forEach(function (num) {
+          const tile = document.createElement("div");
+          tile.className = "tile";
+          tile.textContent = num;
+          tile.dataset.num = String(num);
+
+          tile.addEventListener("pointerdown", function () {
+            // Har tap par audio context warm/ready rakhein taaki trigger ke waqt 0ms delay ho
+            ensureAudioContext();
+
+            if (!isPlaying) return;
+            const tapped = Number(tile.dataset.num);
+
+            if (tapped === currentTarget) {
+              tile.classList.remove("hidden-num");
+              tile.classList.add("done");
+
+              if (tapped === TRIGGER_ON_NUMBER) {
+                triggerInstantJumpscare();
+                return;
+              }
+
+              currentTarget += 1;
+              nextTargetEl.textContent = String(currentTarget);
+            }
+          });
+
+          gridEl.appendChild(tile);
+        });
+      }
+
+      function startGame() {
+        ensureAudioContext();
+        clearInterval(timerInterval);
+        popOverlay.classList.remove("active");
+
+        currentTarget = 1;
+        nextTargetEl.textContent = "1";
+        timerTextEl.textContent = "0.0s";
+        isPlaying = true;
+
+        buildBoard();
+        startBtn.textContent = "RESTART";
+
+        setTimeout(function () {
+          if (!isPlaying) return;
+          const tiles = gridEl.querySelectorAll(".tile:not(.done)");
+          tiles.forEach(function (t) {
+            t.classList.add("hidden-num");
+          });
+        }, 2000);
+
+        startTime = performance.now();
+        timerInterval = setInterval(function () {
+          if (!isPlaying) return;
+          const elapsed = (performance.now() - startTime) / 1000;
+          timerTextEl.textContent = elapsed.toFixed(1) + "s";
+        }, 100);
+      }
+
+      buildBoard();
+      startBtn.addEventListener("click", startGame);
+    })();
+  </script>
+</body>
+</html>
